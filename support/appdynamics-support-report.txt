@@ -1,0 +1,79 @@
+AppDynamics Support Report
+=========================
+
+Project: nodejs/todo
+Date: 2026-04-26
+
+Summary:
+- Attempted to start AppDynamics agent in dual mode (AppDynamics native libagent + OpenTelemetry) on macOS arm64.
+- Native libagent consistently fails to initialize with "Error: empty error message" from appdynamics-libagent-napi during initializeNodeAgent.
+- Attempts made on Node 20, 22, and 18; failure persists on all three tested Node versions.
+- The appdynamics installer attempted to download a Node-22 specific binary but CDN returned 404.
+
+Environment:
+- OS: macOS (arm64)
+- nvm versions present: 18.20.8, 20.20.2, 22.22.2 (active versions tried: 20,22,18)
+- Node versions tested: v20.20.2, v22.22.2, v18.20.8
+
+Packages:
+- appdynamics: 25.12.0
+- appdynamics-libagent-napi: 25.12.0
+- appdynamics package.json shows appdynamics-libagent-napi referenced via CDN url for 25.12.0.0
+
+Attempted download URL (installer):
+- https://cdn.appdynamics.com/packages/nodejs/25.12.0.0/appd_libagent-osx-arm64-v22.tgz
+  -> CDN responded 404 when attempted for Node 22.
+
+Native addon binary present (packaged):
+- node_modules/appdynamics-libagent-napi/appd_libagent.node
+- file: Mach-O 64-bit bundle arm64
+- linked libraries (otool -L): /usr/lib/libc++.1.dylib, /usr/lib/libSystem.B.dylib
+- sha256: ef882901790338beca906c04df12cff292c9983d99d39f361d84d6dda4fc1e41
+
+Observed runtime logs (key excerpts):
+- "AppDynamics config missing account or accessKey. Agent will attempt to start but may not register."
+- "AppDynamics agent initialized in dual mode"
+- Then crash stack:
+  /node_modules/appdynamics-libagent-napi/lib/libagent.js:161
+    self.agent.initializeNodeAgent(self.delegate, agentInfo);
+               ^
+  Error: empty error message
+      at LibAgent.init (appdynamics-libagent-napi/lib/libagent.js:161:14)
+      at LibagentConnector.init (appdynamics/lib/libagent/libagent-connector.js:124:17)
+      at Agent.<anonymous> (appdynamics/lib/libagent/libagent.js:18:34)
+      at Agent.emit (node:events:...)
+
+Notes & Diagnostics:
+1) The native binary is present and matches the host architecture (arm64 Mach-O). However the initialize call inside the binary throws a failure with no message. That often indicates an internal library initialization failure inside the native code (missing resources, bad binary, or internal assert).
+
+2) The install script attempted to fetch a Node-22 specific tgz; the CDN did not have that artifact (404). This suggests either the vendor did not publish a precompiled v22 binary for agent 25.12.0 or the path is invalid for this environment.
+
+3) The `appdynamics` package depends on OpenTelemetry packages and may attempt to use OTEL APIs. On some attempts, an OTEL-related TypeError was observed earlier: "resource.getRawAttributes is not a function or its return value is not iterable" — this likely points to a mismatch between the AppDynamics adapter and the installed OpenTelemetry library versions. The agent's package.json lists several @opentelemetry packages (versions ^0.57.0 / ^1.x), so version compatibility should be checked.
+
+Recommended next steps (for AppDynamics support):
+- Provide the attached binary (`appd_libagent.node`) and its sha256 to AppDynamics to confirm it's the correct binary and not corrupted.
+- Ask AppDynamics if agent 25.12.0 publishes a prebuilt binary for darwin/arm64 / Node 22. If not, request guidance on supported Node versions or a compatible binary.
+- Share the captured logs and error stack with AppDynamics so they can instrument the native lib initialization path and return a meaningful error.
+- If AppDynamics recommends a specific Node version (for example Node 18 LTS), try that exact version and re-run.
+
+Files & commands run (for reproducibility):
+- Commands run (representative):
+  - nvm install 20 && nvm use 20 && npm rebuild && npm install
+  - APPDYNAMICS_MODE=dual APPDYNAMICS_AGENT_DEBUG=true APPDYNAMICS_LOGGER_OUTPUT_TYPE=console OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 node index.js
+  - nvm install 22 && nvm use 22 && npm rebuild
+  - node node_modules/appdynamics-libagent-napi/install.js appd_libagent  (attempted download)
+  - nvm install 18 && nvm use 18 && npm rebuild && npm install
+  - Started app with APPDYNAMICS_DISABLE_LIBAGENT=true to run JS-only fallback
+
+- Files to attach for support:
+  - node_modules/appdynamics-libagent-napi/appd_libagent.node (sha256 above)
+  - /Users/jeyaprabhupalanisamy/project/otel/nodejs/todo/node_modules/appdynamics/package.json
+  - /Users/jeyaprabhupalanisamy/project/otel/nodejs/todo/node_modules/appdynamics-libagent-napi/package.json
+  - The full stdout captured when starting the app in dual mode (agent debug logs). (If needed I can capture and attach the full run log.)
+
+Prepared by: automated diagnostics
+
+If you want I can now:
+- produce a single zip with the binary, package.json files and the full recent log file and save it under `support/` (recommended), or
+- directly open a support report text file (I've created this file) and you can use it to contact AppDynamics.
+

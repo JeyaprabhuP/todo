@@ -1,0 +1,19 @@
+{
+  "name": "todo",
+  "version": "0.1.0",
+  "description": "Simple Todo API",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "nodemon index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@splunk/otel": "^4.6.0",
+    "appdynamics": "^25.12.0",
+    "cors": "^2.8.5",
+    "express": "^4.18.2"
+  }
+}
